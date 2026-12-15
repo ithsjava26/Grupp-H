@@ -1,13 +1,14 @@
 services:
   mongodb:
-    image: mongodb/mongodb-atlas-local
+    image: mongodb/mongodb-atlas-local:9.0.4
+    hostname: mongodb
     ports:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
 
   redis:
-    image: redis
+    image: redis:8
     ports:
       - "6379:6379"
 
