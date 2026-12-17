@@ -5,7 +5,7 @@ import java.util.List;
 
 public class Chunker {
 
-    private static final int CHUNK_SIZE = 500;
+    private static final int CHUNK_SIZE = 1500;
     private static final int OVERLAP = 50;
 
     public List<String> splitText(String text) {
