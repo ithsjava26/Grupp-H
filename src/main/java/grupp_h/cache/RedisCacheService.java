@@ -1,7 +1,15 @@
 package grupp_h.cache;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import grupp_h.model.Chunk;
+import grupp_h.model.SearchResult;
+import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 
 public class RedisCacheService implements AutoCloseable {
 
@@ -31,5 +39,49 @@ public class RedisCacheService implements AutoCloseable {
     public RedisCacheService(String host, int port, long ttlSeconds){
         this.pool = new JedisPool(host, port);
         this.ttlSeconds = ttlSeconds;
+    }
+
+    public Optional<List<SearchResult>> getCachedResults(String searchType, String query){
+        String key = buildResultCacheKey(searchType, query);
+        try (Jedis jedis = pool.getResource()){
+            String json = jedis.get(key);
+            if (json == null){
+                return Optional.empty();
+            }
+            List<CachedSearchResult> cached = mapper.readValue(json, new TypeReference<>() {});
+            List<SearchResult> results = cached.stream()
+                    .map(c -> new SearchResult(new Chunk(c.text(), new double[0]), c.similarity()))
+                    .toList();
+            return Optional.of(results);
+        }catch (Exception e){
+            System.err.println("Error while retrieving cached results: " + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public void cacheResults(String searchType, String query, List<SearchResult> results){
+        String key = buildResultCacheKey(searchType, query);
+        try (Jedis jedis = pool.getResource()){
+            List<CachedSearchResult> dto = results.stream()
+                    .map(r -> new CachedSearchResult(r.getChunk().getText(), r.getSimilarity()))
+                    .toList();
+            String json = mapper.writeValueAsString(dto);
+            jedis.setex(key, ttlSeconds, json);
+        }catch (Exception e){
+            System.err.println("Error while caching results: " + e.getMessage());
+        }
+    }
+
+    private String buildResultCacheKey(String searchType, String query){
+        return "cache: " + normalize(searchType) + ":" + normalize(query);
+    }
+
+    private String normalize(String input){
+        return input.trim().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public void close() {
+        pool.close();
     }
 }
