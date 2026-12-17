@@ -4,10 +4,15 @@ public class Chunk {
 
     private String text;
     private double[] embedding;
+    private TextDocument sourceDocument;
+    private int chunkIndex;
 
-    public Chunk(String text, double[] embedding) {
+    public Chunk(String text, double[] embedding,
+                 TextDocument sourceDocument, int chunkIndex) {
         this.text = text;
         this.embedding = embedding;
+        this.sourceDocument = sourceDocument;
+        this.chunkIndex = chunkIndex;
     }
 
     public String getText() {
@@ -16,5 +21,13 @@ public class Chunk {
 
     public double[] getEmbedding() {
         return embedding;
+    }
+
+    public TextDocument getSourceDocument() {
+        return sourceDocument;
+    }
+
+    public int getChunkIndex() {
+        return chunkIndex;
     }
 }
