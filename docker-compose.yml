@@ -1,7 +1,7 @@
 services:
   mongodb:
     image: mongodb/mongodb-atlas-local:9.0.4
-    hostname: a915b60fb3d5
+    hostname: mongodb
     ports:
       - "27017:27017"
     volumes:
