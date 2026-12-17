@@ -53,7 +53,7 @@ public class RedisCacheService implements AutoCloseable {
             List<CachedSearchResult> cached = mapper.readValue(json, new TypeReference<>() {
             });
             List<SearchResult> results = cached.stream()
-                    .map(c -> new SearchResult(new Chunk(c.text(), new double[0]), c.similarity()))
+                    .map(c -> new SearchResult(new Chunk(c.text(), new double[0], null, -1), c.similarity()))
                     .toList();
             return Optional.of(results);
         } catch (Exception e) {
