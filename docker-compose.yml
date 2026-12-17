@@ -1,16 +1,11 @@
 services:
   mongodb:
     image: mongodb/mongodb-atlas-local:9.0.4
-    hostname: a915b60fb3d5
+    hostname: mongodb
     ports:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
-      - mongo-config:/data/configdb
-    networks:
-      default:
-        aliases:
-          - a915b60fb3d5
 
   redis:
     image: redis:8
@@ -19,9 +14,3 @@ services:
 
 volumes:
   mongo-data:
-    external: true
-    name: grupp_mongo-data
-
-  mongo-config:
-    external: true
-    name: b07a0505e0dd7dba97cbece00f160061c39be6f361154d46a9c0f3452ab2a55c
