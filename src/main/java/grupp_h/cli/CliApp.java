@@ -1,11 +1,19 @@
 package grupp_h.cli;
 
+import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
 import grupp_h.cache.RedisCacheService;
 import grupp_h.embedding.EmbeddingService;
 import grupp_h.importer.DocumentReader;
+import grupp_h.model.TextDocument;
 import grupp_h.search.Chunker;
 import grupp_h.search.VectorSearchService;
+import org.bson.Document;
+
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 
 public class CliApp {
 
@@ -57,6 +65,66 @@ public class CliApp {
                 default -> IO.println("Unknown command. '" + command + "' Type 'help' for a list of commands.");
             }
         }
+    }
+
+    private void handleImport (String rawPath){
+        if (rawPath.isBlank()){
+            IO.println("Please provide a path to import.");
+            return;
+        }
+
+        MongoCollection<Document> docsCol = database.getCollection("documents");
+        MongoCollection<Document> chunksCol = database.getCollection("chunks");
+
+        try{
+            List<TextDocument> documents = reader.readAll(Path.of(rawPath));
+            int importedDocs = 0;
+            int skippedDocs = 0;
+            long totalChunks = 0;
+
+            for (TextDocument doc : documents){
+                Document existing = docsCol.find(Filters.eq("contentHash", doc.contentHash())).first();
+                if (existing == null){
+                    IO.println("Skipped (unchanged duplicate): " + doc.fileName());
+                    skippedDocs++;
+                    continue;
+                }
+
+                Document mongoDoc = new Document()
+                        .append("fileName", doc.fileName())
+                        .append("path", doc.path())
+                        .append("fileType", doc.fileType())
+                        .append("content", doc.content())
+                        .append("contentHash", doc.contentHash())
+                        .append("importedAt", doc.importedAt().toString());
+                docsCol.insertOne(mongoDoc);
+
+                List<String> textChunks = chunker.splitText(doc.content());
+                for (String text : textChunks){
+                    double[] embedding = embeddingService.generateEmbedding(text);
+                    List<Double> vectorList = Arrays.stream(embedding).boxed().toList();
+
+                    Document chunkDoc = new Document()
+                            .append("fileName", doc.fileName())
+                            .append("text", text)
+                            .append("embedding", vectorList);
+                    chunksCol.insertOne(chunkDoc);
+                    totalChunks++;
+                }
+                IO.println("Imported: " + doc.fileName() + " (" + textChunks.size() + " chunks)");
+                importedDocs++;
+            }
+
+            if (totalChunks > 0){
+                cache.incrementImportedChunks(totalChunks);
+            }
+            System.out.printf("Imported %d documents (%d chunks), skipped %d duplicate(s).%n",
+                    importedDocs, totalChunks, skippedDocs);
+
+        }catch (Exception e){
+            IO.println("Import Error: " + e.getMessage());
+        }
+
     }
 
     private void printHelp() {
