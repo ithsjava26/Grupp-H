@@ -104,12 +104,14 @@ public class CliApp {
                 docsCol.insertOne(mongoDoc);
 
                 List<String> textChunks = chunker.splitText(doc.content());
-                for (String text : textChunks){
+                for (int i = 0; i < textChunks.size(); i++) {
+                    String text = textChunks.get(i);
                     double[] embedding = embeddingService.generateEmbedding(text);
                     List<Double> vectorList = Arrays.stream(embedding).boxed().toList();
 
                     Document chunkDoc = new Document()
                             .append("fileName", doc.fileName())
+                            .append("chunkIndex", i)
                             .append("text", text)
                             .append("embedding", vectorList);
                     chunksCol.insertOne(chunkDoc);
@@ -173,18 +175,67 @@ public class CliApp {
         }
     }
 
-    private List<Chunk> loadChunksFromMongo(){
+    private List<Chunk> loadChunksFromMongo() {
         MongoCollection<Document> chunksCol = database.getCollection("chunks");
         List<Chunk> chunks = new ArrayList<>();
-        for (Document d : chunksCol.find()){
+        for (Document d : chunksCol.find()) {
             String text = d.getString("text");
+            String fileName = d.getString("fileName");
+            Integer chunkIndex = d.getInteger("chunkIndex", 0);
             List<Double> vectorList = d.getList("embedding", Double.class);
-            if(text != null && vectorList != null){
+
+            if (text != null && vectorList != null) {
                 double[] vector = vectorList.stream().mapToDouble(Double::doubleValue).toArray();
-                chunks.add(new Chunk(text, vector));
+                TextDocument source = new TextDocument(
+                        fileName != null ? fileName : "unknown", "",
+                        "", "", "", null
+                );
+                chunks.add(new Chunk(text, vector, source, chunkIndex));
             }
         }
         return chunks;
+    }
+
+     private void handleHistory(){
+        List<String> history = cache.getHistory();
+        if(history.isEmpty()){
+            IO.println("No search history yet.");
+            return;
+        }
+         IO.println("=== Recent Queries ===");
+        for (int i = 0; i < history.size(); i++){
+            IO.println((i+1) + ". " + history.get(i));
+        }
+     }
+
+     private void handleStats(){
+        RedisCacheService.Stats stats = cache.getStats();
+         IO.println("=== Redis Stats ===");
+         IO.println("Total searches : " + stats.totalSearches());
+         IO.println("Total cache hits : " + stats.cacheHits());
+         IO.println("Total cache misses : " + stats.cacheMisses());
+         IO.println("Imported chunks : " + stats.importedChunks());
+     }
+
+     private void printResults(List<SearchResult> results, String sourceLabel){
+         IO.println("Source: " + sourceLabel);
+         if(results.isEmpty()){
+             IO.println("No results found.");
+             return;
+         }
+         for (int i = 0; i < results.size(); i++) {
+             SearchResult r = results.get(i);
+             Chunk chunk = r.getChunk();
+             String fileName = chunk.getSourceDocument() != null
+                     ? chunk.getSourceDocument().fileName()
+                     : "unknown";
+             String snippet = chunk.getText().replaceAll("\\s+", " ").trim();
+             if (snippet.length() > 160) {
+                 snippet = snippet.substring(0, 160) + "...";
+             }
+             System.out.printf("%d. [score: %.4f] (%s, chunk #%d) %s%n",
+                     i + 1, r.getSimilarity(), fileName, chunk.getChunkIndex(), snippet);
+         }
      }
 
     private void printHelp() {
