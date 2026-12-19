@@ -10,6 +10,10 @@ import java.util.List;
 
 public class DocumentEmbeddingService {
 
+    // Antal chunks per API-anrop. Håller anropen stora nog att vara effektiva,
+    // men inte så stora att de blir för långsamma eller överskrider gränser.
+    private static final int BATCH_SIZE = 100;
+
     private final Chunker chunker;
     private final EmbeddingService embeddingService;
 
@@ -25,16 +29,22 @@ public class DocumentEmbeddingService {
 
         List<Chunk> chunks = new ArrayList<>();
 
-        for (int i = 0; i < textChunks.size(); i++) {
+        for (int start = 0; start < textChunks.size(); start += BATCH_SIZE) {
 
-            String text = textChunks.get(i);
+            int end = Math.min(start + BATCH_SIZE, textChunks.size());
+            List<String> batch = textChunks.subList(start, end);
 
-            double[] embedding =
-                    embeddingService.generateEmbedding(text);
+            List<double[]> embeddings =
+                    embeddingService.generateEmbeddings(batch);
 
-            Chunk chunk = new Chunk(text, embedding, document, i);
-
-            chunks.add(chunk);
+            for (int i = 0; i < batch.size(); i++) {
+                chunks.add(new Chunk(
+                        batch.get(i),
+                        embeddings.get(i),
+                        document,
+                        start + i
+                ));
+            }
         }
 
         return chunks;
