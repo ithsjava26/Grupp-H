@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import grupp_h.model.Chunk;
 import grupp_h.model.SearchResult;
+import grupp_h.model.TextDocument;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 
@@ -29,8 +30,7 @@ public class RedisCacheService implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final long ttlSeconds;
 
-    private record CachedSearchResult(String text, double similarity) {
-    }
+    private record CachedSearchResult(String text, double similarity, String fileName, int chunkIndex) {}
 
     public RedisCacheService() {
         this(System.getenv().getOrDefault("REDIS_HOST", DEFAULT_HOST),
@@ -50,14 +50,20 @@ public class RedisCacheService implements AutoCloseable {
             if (json == null) {
                 return Optional.empty();
             }
-            List<CachedSearchResult> cached = mapper.readValue(json, new TypeReference<>() {
-            });
+            List<CachedSearchResult> cached = mapper.readValue(json, new TypeReference<>() {});
             List<SearchResult> results = cached.stream()
-                    .map(c -> new SearchResult(new Chunk(c.text(), new double[0], null, -1), c.similarity()))
+                    .map(c -> {
+                        TextDocument source = new TextDocument(c.fileName(),
+                                "", "", "", "", null);
+                        return new SearchResult(
+                                new Chunk(c.text(), new double[0], source, c.chunkIndex()),
+                                c.similarity()
+                        );
+                    })
                     .toList();
             return Optional.of(results);
         } catch (Exception e) {
-            System.err.println("Error while retrieving cached results: " + e.getMessage());
+            System.err.println("[Redis] Cache read failed: " + e.getMessage());
             return Optional.empty();
         }
     }
@@ -66,16 +72,27 @@ public class RedisCacheService implements AutoCloseable {
         String key = buildResultCacheKey(searchType, query);
         try (Jedis jedis = pool.getResource()) {
             List<CachedSearchResult> dto = results.stream()
-                    .map(r -> new CachedSearchResult(r.getChunk().getText(), r.getSimilarity()))
+                    .map(r -> {
+                        Chunk chunk = r.getChunk();
+                        String fileName = chunk.getSourceDocument() != null
+                                ? chunk.getSourceDocument().fileName()
+                                : "unknown";
+                        return new CachedSearchResult(
+                                chunk.getText(),
+                                r.getSimilarity(),
+                                fileName,
+                                chunk.getChunkIndex()
+                        );
+                    })
                     .toList();
             String json = mapper.writeValueAsString(dto);
             jedis.setex(key, ttlSeconds, json);
         } catch (Exception e) {
-            System.err.println("Error while caching results: " + e.getMessage());
+            System.err.println("[Redis] Cache write failed: " + e.getMessage());
         }
     }
 
-    public Optional<double[]> getCachedEmbbedding(String query) {
+    public Optional<double[]> getCachedEmbedding(String query) {
         String key = "cache:emb:" + normalize(query);
         try (Jedis jedis = pool.getResource()) {
             String json = jedis.get(key);
@@ -89,7 +106,7 @@ public class RedisCacheService implements AutoCloseable {
         }
     }
 
-    public void cacheEmbbedding(String query, double[] embedding) {
+    public void cacheEmbedding(String query, double[] embedding) {
         String key = "cache:emb:" + normalize(query);
         try (Jedis jedis = pool.getResource()) {
             jedis.setex(key, ttlSeconds, mapper.writeValueAsString(embedding));
