@@ -1,4 +1,4 @@
-package grupp_h.search;
+package grupp_h;
 
 import grupp_h.model.Chunk;
 import grupp_h.model.SearchResult;

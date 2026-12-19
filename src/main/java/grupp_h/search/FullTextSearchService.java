@@ -1,4 +1,4 @@
-package grupp_h.search;
+package grupp_h;
 
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
