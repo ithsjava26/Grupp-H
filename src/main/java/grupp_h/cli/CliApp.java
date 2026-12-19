@@ -6,6 +6,8 @@ import com.mongodb.client.model.Filters;
 import grupp_h.cache.RedisCacheService;
 import grupp_h.embedding.EmbeddingService;
 import grupp_h.importer.DocumentReader;
+import grupp_h.model.Chunk;
+import grupp_h.model.SearchResult;
 import grupp_h.model.TextDocument;
 import grupp_h.search.Chunker;
 import grupp_h.search.VectorSearchService;
@@ -14,6 +16,7 @@ import org.bson.Document;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 public class CliApp {
 
@@ -125,6 +128,48 @@ public class CliApp {
             IO.println("Import Error: " + e.getMessage());
         }
 
+    }
+
+    private void handleVectorSearch(String query){
+        if (query.isBlank()){
+            IO.println("Usage: vsearch <query>");
+            return;
+        }
+
+        cache.recordQuery("vsearch", query);
+        cache.incrementSearches();
+
+        Optional<List<SearchResult>> cached = cache.getCachedResults("vsearch", query);
+        if(cached.isPresent()){
+            cache.incrementCacheHits();
+            printResults(cached.get(), "HIT (Redis cache)");
+            return;
+        }
+        cache.incrementCacheMisses();
+        try{
+            double[] queryEmbedding;
+            Optional<double[]> cachedEmb = cache.getCachedEmbedding(query);
+            if (cachedEmb.isPresent()){
+                queryEmbedding = cachedEmb.get();
+            } else {
+                queryEmbedding = embeddingService.generateEmbedding(query);
+                cache.cacheEmbedding(query, queryEmbedding);
+            }
+
+            List<Chunk> chunks = loadChunksFromMongo();
+            if(chunks.isEmpty()){
+                IO.println("No chunks found in MongoDB. Run 'import <path>' to import a file or directory");
+                return;
+            }
+
+            List<SearchResult> results = vectorSearchService.search(queryEmbedding, chunks, DEFAULT_LIMIT);
+
+            cache.cacheResults("vsearch", query, results);
+            printResults(results, "MISS (MongoDB)");
+
+        }catch (Exception e){
+            IO.println("An error occurred during vector search: " + e.getMessage());
+        }
     }
 
     private void printHelp() {
