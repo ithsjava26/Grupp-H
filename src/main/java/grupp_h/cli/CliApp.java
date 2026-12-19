@@ -14,6 +14,7 @@ import grupp_h.search.VectorSearchService;
 import org.bson.Document;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -171,6 +172,20 @@ public class CliApp {
             IO.println("An error occurred during vector search: " + e.getMessage());
         }
     }
+
+    private List<Chunk> loadChunksFromMongo(){
+        MongoCollection<Document> chunksCol = database.getCollection("chunks");
+        List<Chunk> chunks = new ArrayList<>();
+        for (Document d : chunksCol.find()){
+            String text = d.getString("text");
+            List<Double> vectorList = d.getList("embedding", Double.class);
+            if(text != null && vectorList != null){
+                double[] vector = vectorList.stream().mapToDouble(Double::doubleValue).toArray();
+                chunks.add(new Chunk(text, vector));
+            }
+        }
+        return chunks;
+     }
 
     private void printHelp() {
         IO.println("""
