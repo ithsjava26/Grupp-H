@@ -2,6 +2,7 @@ package grupp_h.embedding;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 
 import java.io.IOException;
 import java.net.URI;
@@ -10,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class OpenRouterClient {
@@ -34,6 +36,14 @@ public class OpenRouterClient {
     public List<Double> createEmbedding(String text)
             throws IOException, InterruptedException {
 
+        return createEmbeddings(List.of(text)).get(0);
+    }
+
+    // Skickar flera texter i ett enda API-anrop.
+    // Resultatet kommer i samma ordning som texterna i listan.
+    public List<List<Double>> createEmbeddings(List<String> texts)
+            throws IOException, InterruptedException {
+
         String apiKey = System.getenv("OPENROUTER_API_KEY");
 
         if (apiKey == null || apiKey.isBlank()) {
@@ -42,16 +52,24 @@ public class OpenRouterClient {
             );
         }
 
-        if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Text cannot be empty!"
-            );
+        if (texts == null || texts.isEmpty()) {
+            return List.of();
+        }
+
+        ArrayNode input = objectMapper.createArrayNode();
+        for (String text : texts) {
+            if (text == null || text.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Text cannot be empty!"
+                );
+            }
+            input.add(text);
         }
 
         var requestBody = objectMapper.createObjectNode();
 
         requestBody.put("model", MODEL);
-        requestBody.put("input", text);
+        requestBody.set("input", input);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(API_URL))
@@ -85,19 +103,33 @@ public class OpenRouterClient {
             throw new IOException("No embedding data received!");
         }
 
-        JsonNode embeddingNode =
-                data.get(0).path("embedding");
+        // Svaren kan komma i annan ordning, så vi använder "index" för att placera dem rätt.
+        List<List<Double>> result =
+                new ArrayList<>(Collections.nCopies(texts.size(), (List<Double>) null));
 
-        if (!embeddingNode.isArray()) {
-            throw new IOException("Invalid embedding response!");
+        for (JsonNode item : data) {
+
+            int index = item.path("index").asInt(-1);
+            JsonNode embeddingNode = item.path("embedding");
+
+            if (index < 0 || index >= texts.size() || !embeddingNode.isArray()) {
+                throw new IOException("Invalid embedding response!");
+            }
+
+            List<Double> embedding = new ArrayList<>();
+            for (JsonNode value : embeddingNode) {
+                embedding.add(value.asDouble());
+            }
+
+            result.set(index, embedding);
         }
 
-        List<Double> embedding = new ArrayList<>();
-
-        for (JsonNode value : embeddingNode) {
-            embedding.add(value.asDouble());
+        for (List<Double> embedding : result) {
+            if (embedding == null) {
+                throw new IOException("Missing embedding in response!");
+            }
         }
 
-        return embedding;
+        return result;
     }
 }
