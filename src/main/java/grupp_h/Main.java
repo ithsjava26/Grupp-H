@@ -11,7 +11,7 @@ import grupp_h.search.FullTextSearchService;
 import grupp_h.search.VectorSearchService;
 
 public class Main {
-    public static void main(String[] args) {
+    static void main() {
         try (MongodbConnection mongo = new MongodbConnection();
              RedisCacheService redis = new RedisCacheService()) {
 
