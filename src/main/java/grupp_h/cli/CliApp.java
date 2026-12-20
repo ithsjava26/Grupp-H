@@ -4,14 +4,17 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
 import grupp_h.cache.RedisCacheService;
+import grupp_h.database.DocumentRepository;
 import grupp_h.embedding.EmbeddingService;
 import grupp_h.importer.DocumentReader;
 import grupp_h.model.Chunk;
 import grupp_h.model.SearchResult;
 import grupp_h.model.TextDocument;
 import grupp_h.search.Chunker;
+import grupp_h.search.FullTextSearchService;
 import grupp_h.search.VectorSearchService;
 import org.bson.Document;
+import grupp_h.database.DocumentRepository.SaveResult;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,6 +26,8 @@ public class CliApp {
 
     private static final int DEFAULT_LIMIT = 5;
 
+    private final FullTextSearchService fullTextSearchService;
+    private final DocumentRepository documentRepository;
     private final MongoDatabase database;
     private final DocumentReader reader;
     private final Chunker chunker;
@@ -30,13 +35,21 @@ public class CliApp {
     private final VectorSearchService vectorSearchService;
     private final RedisCacheService cache;
 
-    public CliApp(MongoDatabase database, DocumentReader reader, Chunker chunker, EmbeddingService embeddingService,
-                  VectorSearchService vectorSearchService, RedisCacheService cache) {
+    public CliApp(MongoDatabase database,
+                  DocumentRepository documentRepository,
+                  DocumentReader reader,
+                  Chunker chunker,
+                  EmbeddingService embeddingService,
+                  VectorSearchService vectorSearchService,
+                  FullTextSearchService fullTextSearchService,
+                  RedisCacheService cache) {
         this.database = database;
+        this.documentRepository = documentRepository;
         this.reader = reader;
         this.chunker = chunker;
         this.embeddingService = embeddingService;
         this.vectorSearchService = vectorSearchService;
+        this.fullTextSearchService = fullTextSearchService;
         this.cache = cache;
     }
 
@@ -71,37 +84,37 @@ public class CliApp {
         }
     }
 
-    private void handleImport (String rawPath){
-        if (rawPath.isBlank()){
+    private void handleImport(String rawPath) {
+        if (rawPath.isBlank()) {
             IO.println("Please provide a path to import.");
             return;
         }
 
-        MongoCollection<Document> docsCol = database.getCollection("documents");
         MongoCollection<Document> chunksCol = database.getCollection("chunks");
 
-        try{
+        try {
             List<TextDocument> documents = reader.readAll(Path.of(rawPath));
             int importedDocs = 0;
+            int updatedDocs = 0;
             int skippedDocs = 0;
             long totalChunks = 0;
 
-            for (TextDocument doc : documents){
-                Document existing = docsCol.find(Filters.eq("contentHash", doc.contentHash())).first();
-                if (existing == null){
+            for (TextDocument doc : documents) {
+                SaveResult result = documentRepository.save(doc);
+
+                if (result == SaveResult.SKIPPED) {
                     IO.println("Skipped (unchanged duplicate): " + doc.fileName());
                     skippedDocs++;
                     continue;
                 }
 
-                Document mongoDoc = new Document()
-                        .append("fileName", doc.fileName())
-                        .append("path", doc.path())
-                        .append("fileType", doc.fileType())
-                        .append("content", doc.content())
-                        .append("contentHash", doc.contentHash())
-                        .append("importedAt", doc.importedAt().toString());
-                docsCol.insertOne(mongoDoc);
+                if (result == SaveResult.UPDATED) {
+                    // Remove old chunks for this file before re-chunking
+                    chunksCol.deleteMany(Filters.eq("fileName", doc.fileName()));
+                    updatedDocs++;
+                } else {
+                    importedDocs++;
+                }
 
                 List<String> textChunks = chunker.splitText(doc.content());
                 for (int i = 0; i < textChunks.size(); i++) {
@@ -117,20 +130,20 @@ public class CliApp {
                     chunksCol.insertOne(chunkDoc);
                     totalChunks++;
                 }
-                IO.println("Imported: " + doc.fileName() + " (" + textChunks.size() + " chunks)");
-                importedDocs++;
+
+                String action = (result == SaveResult.UPDATED) ? "Updated" : "Imported";
+                IO.println(action + ": " + doc.fileName() + " (" + textChunks.size() + " chunks)");
             }
 
-            if (totalChunks > 0){
+            if (totalChunks > 0) {
                 cache.incrementImportedChunks(totalChunks);
             }
-            System.out.printf("Imported %d documents (%d chunks), skipped %d duplicate(s).%n",
-                    importedDocs, totalChunks, skippedDocs);
+            System.out.printf("Done. Imported %d, updated %d, skipped %d (%d chunks saved).%n",
+                    importedDocs, updatedDocs, skippedDocs, totalChunks);
 
-        }catch (Exception e){
+        } catch (Exception e) {
             IO.println("Import Error: " + e.getMessage());
         }
-
     }
 
     private void handleVectorSearch(String query){
