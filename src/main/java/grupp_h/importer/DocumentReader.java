@@ -39,7 +39,7 @@ public class DocumentReader {
     }
 
     // Används av "import": läser en enskild fil, eller alla filer i en mapp.
-    // Filer i mappen som inte går att läsa hoppas över, resten importeras ändå.
+    // Filer i mappen som inte går att läsa hoppas över, resten importeras.
     public List<TextDocument> readAll(Path path) throws IOException {
         if (Files.isRegularFile(path)) {
             return List.of(read(path));
@@ -67,7 +67,7 @@ public class DocumentReader {
         return index == -1 ? "" : fileName.substring(index + 1).toLowerCase();
     }
 
-    // SHA-256-hash av texten. Samma text ger samma hash, så den används för att hitta dubbletter.
+    // Skapar en hashkod av texten med hashmetoden SHA-256. Används för att hitta dubbletter.
     private String createContentHash(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

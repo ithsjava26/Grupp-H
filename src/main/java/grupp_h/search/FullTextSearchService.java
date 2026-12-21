@@ -19,14 +19,13 @@ public class FullTextSearchService {
 
     private final MongoCollection<Document> collection;
 
-    // Skapar ett textindex på "content" i documents, så att MongoDB kan söka på ord.
-    // Finns indexet redan händer ingenting.
+    // Skapar ett register (textindex) över alla ord i dokumentens text, så att det går att söka på ord.
     public FullTextSearchService(MongodbConnection connection) {
         this.collection = connection.getDatabase().getCollection("documents");
         collection.createIndex(Indexes.text("content"));
     }
 
-    // Söker på ett eller flera ord. Returnerar de 5 bästa träffarna, sorterade på MongoDB:s poäng.
+    // Söker på ett eller flera ord. Returnerar de 5 bästa träffarna, sorterade med MongoDB:s poäng.
     public List<FullTextResult> search(String query) {
         List<FullTextResult> results = new ArrayList<>();
 

@@ -16,8 +16,8 @@ public class DocumentRepository {
         this.collection = connection.getDatabase().getCollection("documents");
     }
 
-    // Kollar vad som skulle hända, utan att spara:
-    // samma innehåll finns = SKIPPED, samma fil med nytt innehåll = UPDATED, annars IMPORTED.
+    // Kollar om filen är ny (IMPORTED), ändrad (UPDATED) eller redan finns (SKIPPED).
+    // Sparar ingenting, det gör save().
     public SaveResult check(TextDocument doc) {
         if (collection.find(Filters.eq("contentHash", doc.contentHash())).first() != null) {
             return SaveResult.SKIPPED;
@@ -29,7 +29,7 @@ public class DocumentRepository {
     }
 
     // Sparar dokumentet: ersätter det gamla vid UPDATED, lägger till vid IMPORTED, gör inget vid SKIPPED.
-    // CliApp anropar den först när embeddings är klara, så att inget halvfärdigt sparas.
+    // CliApp anropar den först när embeddings är klar, så att inget halvfärdigt sparas.
     public SaveResult save(TextDocument doc) {
         SaveResult result = check(doc);
 
