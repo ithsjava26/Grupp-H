@@ -100,7 +100,7 @@ public class CliApp {
             long totalChunks = 0;
 
             for (TextDocument doc : documents) {
-                SaveResult result = documentRepository.save(doc);
+                SaveResult result = documentRepository.check(doc);
 
                 if (result == SaveResult.SKIPPED) {
                     IO.println("Skipped (unchanged duplicate): " + doc.fileName());
@@ -109,27 +109,43 @@ public class CliApp {
                 }
 
                 if (result == SaveResult.UPDATED) {
-                    // Remove old chunks for this file before re-chunking
-                    chunksCol.deleteMany(Filters.eq("fileName", doc.fileName()));
                     updatedDocs++;
                 } else {
                     importedDocs++;
                 }
 
+                // Skapa alla chunks i minnet först. Om embedding misslyckas
+                // rörs de gamla chunks i databasen inte.
                 List<String> textChunks = chunker.splitText(doc.content());
+                List<Document> newChunks = new ArrayList<>();
                 for (int i = 0; i < textChunks.size(); i++) {
                     String text = textChunks.get(i);
                     double[] embedding = embeddingService.generateEmbedding(text);
                     List<Double> vectorList = Arrays.stream(embedding).boxed().toList();
 
-                    Document chunkDoc = new Document()
+                    newChunks.add(new Document()
+                            .append("path", doc.path())
                             .append("fileName", doc.fileName())
                             .append("chunkIndex", i)
                             .append("text", text)
-                            .append("embedding", vectorList);
-                    chunksCol.insertOne(chunkDoc);
-                    totalChunks++;
+                            .append("embedding", vectorList));
                 }
+
+                // Ta bort gamla chunks för just denna sökväg (inte alla filer med samma namn).
+                chunksCol.deleteMany(Filters.eq("path", doc.path()));
+                if (result == SaveResult.UPDATED) {
+                    // Äldre chunks utan "path" rensas via filnamn, men bara om de saknar path.
+                    chunksCol.deleteMany(Filters.and(
+                            Filters.eq("fileName", doc.fileName()),
+                            Filters.exists("path", false)));
+                }
+
+                if (!newChunks.isEmpty()) {
+                    chunksCol.insertMany(newChunks);
+                }
+                totalChunks += newChunks.size();
+
+                documentRepository.save(doc);
 
                 String action = (result == SaveResult.UPDATED) ? "Updated" : "Imported";
                 IO.println(action + ": " + doc.fileName() + " (" + textChunks.size() + " chunks)");
