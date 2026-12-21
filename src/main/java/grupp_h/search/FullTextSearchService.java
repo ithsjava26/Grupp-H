@@ -13,27 +13,28 @@ import org.bson.Document;
 import java.util.ArrayList;
 import java.util.List;
 
+// Fulltextsökning (kommandot "search"): hittar dokument som innehåller sökorden.
+// Skillnad mot vektorsökning: den här letar efter orden, inte efter betydelsen.
 public class FullTextSearchService {
 
     private final MongoCollection<Document> collection;
 
+    // Skapar ett textindex på "content" i documents, så att MongoDB kan söka på ord.
+    // Finns indexet redan händer ingenting.
     public FullTextSearchService(MongodbConnection connection) {
         this.collection = connection.getDatabase().getCollection("documents");
-
-        // Skapar ett textindex på innehållet så att MongoDB kan söka på ord.
         collection.createIndex(Indexes.text("content"));
     }
 
+    // Söker på ett eller flera ord. Returnerar de 5 bästa träffarna, sorterade på MongoDB:s poäng.
     public List<FullTextResult> search(String query) {
         List<FullTextResult> results = new ArrayList<>();
 
-        // Hittar dokument som innehåller orden, sorterar på poäng och tar de 5 bästa.
         FindIterable<Document> hits = collection.find(Filters.text(query))
                 .projection(Projections.metaTextScore("score"))
                 .sort(Sorts.metaTextScore("score"))
                 .limit(5);
 
-        // Gör om varje träff till ett FullTextResult.
         for (Document doc : hits) {
             String fileName = doc.getString("fileName");
             String content = doc.getString("content");
@@ -46,11 +47,12 @@ public class FullTextSearchService {
         return results;
     }
 
+    // Plockar ut cirka 150 tecken runt det första sökordet, så man ser varför det blev en träff.
+    // Hittas inte de exakta ordet (t.ex. sök "running", texten har "run")då visas början av texten.
     private String createPreview(String content, String query) {
         String lowerContent = content.toLowerCase();
         int index = -1;
 
-        // Letar efter det första sökordet som finns i texten.
         for (String word : query.toLowerCase().split(" ")) {
             index = lowerContent.indexOf(word);
             if (index != -1) {
@@ -58,12 +60,10 @@ public class FullTextSearchService {
             }
         }
 
-        // Hittas inte det exakta ordet så visas början av texten. T.ex. Sök running, finns bara run.
         if (index == -1) {
             index = 0;
         }
 
-        // Tar 75 tecken före och efter ordet, men inte utanför texten.
         int start = Math.max(0, index - 75);
         int end = Math.min(content.length(), index + 75);
 
