@@ -8,6 +8,7 @@ import grupp_h.database.DocumentRepository;
 import grupp_h.embedding.EmbeddingService;
 import grupp_h.importer.DocumentReader;
 import grupp_h.model.Chunk;
+import grupp_h.model.FullTextResult;
 import grupp_h.model.SearchResult;
 import grupp_h.model.TextDocument;
 import grupp_h.search.Chunker;
@@ -75,12 +76,37 @@ public class CliApp {
                 case "history" -> handleHistory();
                 case "stats" -> handleStats();
                 case "help" -> printHelp();
+                case "search" -> handleFullTextSearch(arg);
                 case "exit" -> {
                     IO.println("Goodbye!");
                     return;
                 }
                 default -> IO.println("Unknown command. '" + command + "' Type 'help' for a list of commands.");
             }
+        }
+    }
+
+    private void handleFullTextSearch(String query) {
+        if (query.isBlank()) {
+            IO.println("Usage: search <words>");
+            return;
+        }
+
+        // Sparar sökningen i historiken och räknar den, precis som vsearch.
+        cache.recordQuery("search", query);
+        cache.incrementSearches();
+
+        List<FullTextResult> results = fullTextSearchService.search(query);
+        if (results.isEmpty()) {
+            IO.println("No results found.");
+            return;
+        }
+
+        // Skriver ut varje träff med poäng, filnamn och förhandsvisning.
+        for (int i = 0; i < results.size(); i++) {
+            FullTextResult r = results.get(i);
+            System.out.printf("%d. [score: %.4f] (%s) %s%n",
+                    i + 1, r.score(), r.fileName(), r.preview());
         }
     }
 
@@ -273,6 +299,7 @@ public class CliApp {
                 Commands:
                   import <path>    Import a .txt/.md file or directory into MongoDB
                   vsearch <query>  Semantic vector search (cached in Redis)
+                  search <words>   Full-text search on words or phrases
                   history          Show recent queries from Redis
                   stats            Show Redis counters
                   help             Show this menu
