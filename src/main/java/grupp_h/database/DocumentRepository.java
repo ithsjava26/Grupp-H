@@ -17,21 +17,30 @@ public class DocumentRepository {
         this.collection = connection.getDatabase().getCollection("documents");
     }
 
-    public SaveResult save(TextDocument doc) {
+    public SaveResult check(TextDocument doc) {
         // Samma innehåll finns redan: hoppa över, så att inget dubbleras.
         if (collection.find(Filters.eq("contentHash", doc.contentHash())).first() != null) {
             return SaveResult.SKIPPED;
         }
 
-        // Samma fil finns men innehållet har ändrats: ersätt det gamla dokumentet.
+        // Samma fil finns men innehållet har ändrats.
         if (collection.find(Filters.eq("path", doc.path())).first() != null) {
-            collection.replaceOne(Filters.eq("path", doc.path()), toMongoDocument(doc));
             return SaveResult.UPDATED;
         }
 
-        // Ny fil? Spara den.
-        collection.insertOne(toMongoDocument(doc));
+        // Ny fil.
         return SaveResult.IMPORTED;
+    }
+
+    public SaveResult save(TextDocument doc) {
+        SaveResult result = check(doc);
+
+        if (result == SaveResult.UPDATED) {
+            collection.replaceOne(Filters.eq("path", doc.path()), toMongoDocument(doc));
+        } else if (result == SaveResult.IMPORTED) {
+            collection.insertOne(toMongoDocument(doc));
+        }
+        return result;
     }
 
     // Gör om TextDocument till ett MongoDB-dokument med samma fältnamn.
