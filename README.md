@@ -1,13 +1,13 @@
 # Grupp-H: NoSQL-sökning i CLI
 
-Ett Java-program i terminalen som importerar `.txt`- och `.md`-filer till MongoDB och kan söka i dem på tre sätt: med ord (fulltextsökning), med betydelse (vektorsökning) och med cache i Redis.
+Ett Java-program i terminalen som importerar `.txt`- och `.md`-filer till MongoDB och kan söka i dem på två sätt: med ord (fulltextsökning) och med betydelse (vektorsökning). Redis används för cache, räknare och sökhistorik.
 
 ## Krav
 
 - JDK 27
 - Maven
 - Docker (för MongoDB och Redis)
-- En API-nyckel från [OpenRouter](https://openrouter.ai)
+- En API-nyckel från [OpenRouter](https://openrouter.ai), med krediter på kontot (embedding-modellen kostar en liten summa)
 
 ## Starta databaserna
 
@@ -26,7 +26,7 @@ Det startar MongoDB på port `27017` och Redis på port `6379`.
 | `REDIS_HOST` | `localhost` | Adress till Redis |
 | `REDIS_PORT` | `6379` | Port till Redis |
 
-Sätt `OPENROUTER_API_KEY` i samma terminal innan du startar programmet. Lägg aldrig nyckeln i koden eller i något som committas till Git.
+Lägg in `OPENROUTER_API_KEY` i IntelliJ innan du startar programmet: **Edit Configurations → Main → Environment variables**.
 
 ## Bygga och testa
 
@@ -61,6 +61,18 @@ Starta programmet genom att köra klassen `grupp_h.Main` (i IntelliJ: högerklic
 - Cache för sökresultat och embeddings, med livslängd 300 sekunder.
 - Räknare för `stats` (`stats:searches:total`, `stats:cache:hits`, `stats:cache:misses`, `stats:chunks:imported`).
 - Historik i listan `recent:queries`, högst 15 poster.
+
+## Motivering av chunk-storlek och överlapp
+
+Vi valde 1500 tecken per chunk och 200 tecken överlapp.
+
+- **Storleken:** Uppgiften föreslår 300–500 tokens per chunk, och 1500 tecken är ungefär 350–400 tokens. Det är långt under gränsen för `text-embedding-3-small`, som är cirka 8000 tokens.
+- **Dokumenten:** Testdatan är filmhandlingar, oftast runt 600 tecken och som längst cirka 1800. Nästan alla handlingar är kortare än en chunk, och varje chunk innehåller bara ungefär två filmer. Då finns sammanhanget kvar, och träffarna blir ändå tillräckligt exakta.
+- **Överlappet:** 200 tecken är cirka 13 %, ungefär en till två meningar. Om en handling delas mellan två chunks följer en del av sammanhanget med till nästa.
+
+## Val av embedding-modell
+
+Vi använder `text-embedding-3-small` via OpenRouter. Vi testade också två gratismodeller, men den ena låg nere och den andra svarade inte inom 60 sekunder, så vi behöll betalmodellen. Den kostar cirka 0,02 dollar per miljon tokens. Hela testdatan kostar mindre än ett öre att importera.
 
 ## Tester
 
