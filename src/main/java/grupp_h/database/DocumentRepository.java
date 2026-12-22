@@ -5,33 +5,31 @@ import com.mongodb.client.model.Filters;
 import grupp_h.model.TextDocument;
 import org.bson.Document;
 
+// Sparar dokument i collection "documents" och ser till att samma fil inte sparas två gånger.
 public class DocumentRepository {
 
-    // De tre möjliga utfallen när ett dokument sparas.
     public enum SaveResult { IMPORTED, UPDATED, SKIPPED }
 
     private final MongoCollection<Document> collection;
 
     public DocumentRepository(MongodbConnection connection) {
-        // Hämtar collection "documents". Den skapas automatiskt första gången något sparas.
         this.collection = connection.getDatabase().getCollection("documents");
     }
 
+    // Kollar om filen är ny (IMPORTED), ändrad (UPDATED) eller redan finns (SKIPPED).
+    // Sparar ingenting, det gör save().
     public SaveResult check(TextDocument doc) {
-        // Samma innehåll finns redan: hoppa över, så att inget dubbleras.
         if (collection.find(Filters.eq("contentHash", doc.contentHash())).first() != null) {
             return SaveResult.SKIPPED;
         }
-
-        // Samma fil finns men innehållet har ändrats.
         if (collection.find(Filters.eq("path", doc.path())).first() != null) {
             return SaveResult.UPDATED;
         }
-
-        // Ny fil.
         return SaveResult.IMPORTED;
     }
 
+    // Sparar dokumentet: ersätter det gamla vid UPDATED, lägger till vid IMPORTED, gör inget vid SKIPPED.
+    // CliApp anropar den först när embeddings är klar, så att inget halvfärdigt sparas.
     public SaveResult save(TextDocument doc) {
         SaveResult result = check(doc);
 
@@ -43,7 +41,6 @@ public class DocumentRepository {
         return result;
     }
 
-    // Gör om TextDocument till ett MongoDB-dokument med samma fältnamn.
     private Document toMongoDocument(TextDocument doc) {
         return new Document("fileName", doc.fileName())
                 .append("path", doc.path())

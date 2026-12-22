@@ -13,7 +13,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
 
+// Läser .txt- och .md-filer från disken och gör om dem till TextDocument.
 public class DocumentReader {
+
+    // Läser en fil. Kastar IOException om filen saknas, har fel filtyp eller är tom.
     public TextDocument read(Path file) throws IOException {
         if (!Files.isRegularFile(file)) {
             throw new IOException(file + " is not a regular file");
@@ -35,6 +38,8 @@ public class DocumentReader {
         );
     }
 
+    // Används av "import": läser en enskild fil, eller alla filer i en mapp.
+    // Filer i mappen som inte går att läsa hoppas över, resten importeras.
     public List<TextDocument> readAll(Path path) throws IOException {
         if (Files.isRegularFile(path)) {
             return List.of(read(path));
@@ -56,10 +61,13 @@ public class DocumentReader {
         return documents;
     }
 
+    // Plockar ut filändelsen, t.ex. "horror.txt" ger "txt".
     private String getFileType(String fileName) {
         int index = fileName.lastIndexOf('.');
         return index == -1 ? "" : fileName.substring(index + 1).toLowerCase();
     }
+
+    // Skapar en hashkod av texten med hashmetoden SHA-256. Används för att hitta dubbletter.
     private String createContentHash(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
