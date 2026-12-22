@@ -33,15 +33,10 @@ public class OpenRouterClient {
         this.objectMapper = new ObjectMapper();
     }
 
-    public List<Double> createEmbedding(String text)
-            throws IOException, InterruptedException {
-
-        return createEmbeddings(List.of(text)).get(0);
-    }
-
     // Skickar flera texter i ett enda API-anrop.
     // Resultatet kommer i samma ordning som texterna i listan.
-    public List<List<Double>> createEmbeddings(List<String> texts)
+    // Vektorerna är double[] direkt, så inga Double-objekt skapas i onödan.
+    public List<double[]> createEmbeddings(List<String> texts)
             throws IOException, InterruptedException {
 
         String apiKey = System.getenv("OPENROUTER_API_KEY");
@@ -104,8 +99,8 @@ public class OpenRouterClient {
         }
 
         // Svaren kan komma i annan ordning, så vi använder "index" för att placera dem rätt.
-        List<List<Double>> result =
-                new ArrayList<>(Collections.nCopies(texts.size(), (List<Double>) null));
+        List<double[]> result =
+                new ArrayList<>(Collections.nCopies(texts.size(), (double[]) null));
 
         for (JsonNode item : data) {
 
@@ -116,15 +111,15 @@ public class OpenRouterClient {
                 throw new IOException("Invalid embedding response!");
             }
 
-            List<Double> embedding = new ArrayList<>();
-            for (JsonNode value : embeddingNode) {
-                embedding.add(value.asDouble());
+            double[] embedding = new double[embeddingNode.size()];
+            for (int i = 0; i < embedding.length; i++) {
+                embedding[i] = embeddingNode.get(i).asDouble();
             }
 
             result.set(index, embedding);
         }
 
-        for (List<Double> embedding : result) {
+        for (double[] embedding : result) {
             if (embedding == null) {
                 throw new IOException("Missing embedding in response!");
             }
