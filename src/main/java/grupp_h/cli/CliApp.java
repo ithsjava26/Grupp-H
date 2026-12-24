@@ -117,7 +117,7 @@ public class CliApp {
     // Exporterar hela dokumentet från MongoDB till en mapp på datorn.
     // Användning: export <filnamn> <mapp>, t.ex. export horror.txt C:\Users\...\Desktop
     private void handleExport(String arg) {
-        int split = arg.lastIndexOf(' ');
+        int split = arg.indexOf(' ');
         if (arg.isBlank() || split < 0) {
             IO.println("Usage: export <filnamn> <mapp>");
             return;
@@ -140,7 +140,7 @@ public class CliApp {
             Path target = folder.resolve(fileName);
             Files.writeString(target, content, StandardCharsets.UTF_8);
             IO.println("Exported: " + target.toAbsolutePath());
-        } catch (IOException e) {
+        } catch (Exception e) {
             IO.println("Export error: " + e.getMessage());
         }
     }
