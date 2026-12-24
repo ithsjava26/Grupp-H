@@ -17,6 +17,9 @@ import grupp_h.search.VectorSearchService;
 import org.bson.Document;
 import grupp_h.database.DocumentRepository.SaveResult;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -77,6 +80,7 @@ public class CliApp {
                 case "stats" -> handleStats();
                 case "help" -> printHelp();
                 case "search" -> handleFullTextSearch(arg);
+                case "export" -> handleExport(arg);
                 case "exit" -> {
                     IO.println("Goodbye!");
                     return;
@@ -107,6 +111,37 @@ public class CliApp {
             FullTextResult r = results.get(i);
             System.out.printf("%d. [score: %.4f] (%s) %s%n",
                     i + 1, r.score(), r.fileName(), r.preview());
+        }
+    }
+
+    // Exporterar hela dokumentet från MongoDB till en mapp på datorn.
+    // Användning: export <filnamn> <mapp>, t.ex. export horror.txt C:\Users\...\Desktop
+    private void handleExport(String arg) {
+        int split = arg.indexOf(' ');
+        if (arg.isBlank() || split < 0) {
+            IO.println("Usage: export <filnamn> <mapp>");
+            return;
+        }
+
+        String fileName = arg.substring(0, split).trim();
+        String destination = arg.substring(split + 1).trim();
+
+        MongoCollection<Document> documents = database.getCollection("documents");
+        Document doc = documents.find(Filters.eq("fileName", fileName)).first();
+        if (doc == null) {
+            IO.println("No document named '" + fileName + "' in MongoDB. Use 'search' to find the exact name.");
+            return;
+        }
+
+        String content = doc.getString("content");
+        try {
+            Path folder = Path.of(destination);
+            Files.createDirectories(folder);
+            Path target = folder.resolve(fileName);
+            Files.writeString(target, content, StandardCharsets.UTF_8);
+            IO.println("Exported: " + target.toAbsolutePath());
+        } catch (Exception e) {
+            IO.println("Export error: " + e.getMessage());
         }
     }
 
@@ -251,58 +286,59 @@ public class CliApp {
         return chunks;
     }
 
-     private void handleHistory(){
+    private void handleHistory(){
         List<String> history = cache.getHistory();
         if(history.isEmpty()){
             IO.println("No search history yet.");
             return;
         }
-         IO.println("=== Recent Queries ===");
+        IO.println("=== Recent Queries ===");
         for (int i = 0; i < history.size(); i++){
             IO.println((i+1) + ". " + history.get(i));
         }
-     }
+    }
 
-     private void handleStats(){
+    private void handleStats(){
         RedisCacheService.Stats stats = cache.getStats();
-         IO.println("=== Redis Stats ===");
-         IO.println("Total searches : " + stats.totalSearches());
-         IO.println("Total cache hits : " + stats.cacheHits());
-         IO.println("Total cache misses : " + stats.cacheMisses());
-         IO.println("Imported chunks : " + stats.importedChunks());
-     }
+        IO.println("=== Redis Stats ===");
+        IO.println("Total searches : " + stats.totalSearches());
+        IO.println("Total cache hits : " + stats.cacheHits());
+        IO.println("Total cache misses : " + stats.cacheMisses());
+        IO.println("Imported chunks : " + stats.importedChunks());
+    }
 
-     private void printResults(List<SearchResult> results, String sourceLabel){
-         IO.println("Source: " + sourceLabel);
-         if(results.isEmpty()){
-             IO.println("No results found.");
-             return;
-         }
-         for (int i = 0; i < results.size(); i++) {
-             SearchResult r = results.get(i);
-             Chunk chunk = r.getChunk();
-             String fileName = chunk.getSourceDocument() != null
-                     ? chunk.getSourceDocument().fileName()
-                     : "unknown";
-             String snippet = chunk.getText().replaceAll("\\s+", " ").trim();
-             if (snippet.length() > 160) {
-                 snippet = snippet.substring(0, 160) + "...";
-             }
-             System.out.printf("%d. [score: %.4f] (%s, chunk #%d) %s%n",
-                     i + 1, r.getSimilarity(), fileName, chunk.getChunkIndex(), snippet);
-         }
-     }
+    private void printResults(List<SearchResult> results, String sourceLabel){
+        IO.println("Source: " + sourceLabel);
+        if(results.isEmpty()){
+            IO.println("No results found.");
+            return;
+        }
+        for (int i = 0; i < results.size(); i++) {
+            SearchResult r = results.get(i);
+            Chunk chunk = r.getChunk();
+            String fileName = chunk.getSourceDocument() != null
+                    ? chunk.getSourceDocument().fileName()
+                    : "unknown";
+            String snippet = chunk.getText().replaceAll("\\s+", " ").trim();
+            if (snippet.length() > 160) {
+                snippet = snippet.substring(0, 160) + "...";
+            }
+            System.out.printf("%d. [score: %.4f] (%s, chunk #%d) %s%n",
+                    i + 1, r.getSimilarity(), fileName, chunk.getChunkIndex(), snippet);
+        }
+    }
 
     private void printHelp() {
         IO.println("""
                 === Grupp-H NoSQL Search CLI ===
                 Commands:
-                  import <path>    Import a .txt/.md file or directory into MongoDB
-                  vsearch <query>  Semantic vector search (cached in Redis)
-                  search <words>   Full-text search on words or phrases
-                  history          Show recent queries from Redis
-                  stats            Show Redis counters
-                  help             Show this menu
-                  exit             Quit the application""");
+                  import <path>           Import a .txt/.md file or directory into MongoDB
+                  vsearch <query>         Semantic vector search (cached in Redis)
+                  search <words>          Full-text search on words or phrases
+                  export <file> <folder>  Save a full document from MongoDB to a folder
+                  history                 Show recent queries from Redis
+                  stats                   Show Redis counters
+                  help                    Show this menu
+                  exit                    Quit the application""");
     }
 }
